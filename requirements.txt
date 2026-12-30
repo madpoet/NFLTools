@@ -1,0 +1,10 @@
+streamlit>=1.66.0
+nflreadpy
+numpy
+pandas
+plotly
+polars
+pyarrow
+scikit-learn
+scipy
+joblib
