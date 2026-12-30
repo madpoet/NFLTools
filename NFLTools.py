@@ -29,6 +29,7 @@ def run():
             st.Page("reviewOdds.py", title="Player Prop Analyzer", icon=":material/query_stats:"),
             st.Page("researchConsole2.py", title="Player Research Console", icon=":material/manage_search:"),
             st.Page("penalty_dashboard.py", title="Penalty Dashboard", icon=":material/flag:"),
+            st.Page("metrics_dashboard.py", title="Team Performance Metrics", icon=":material/monitoring:"),
         ],
         "Documents": [
             st.Page("documentation.py", title="README", icon=":material/menu_book:"),

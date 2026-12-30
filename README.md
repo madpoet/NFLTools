@@ -111,6 +111,17 @@ previous team and opponent games to estimate upcoming penalty counts and yards,
 and reports chronological holdout errors and an over-line Brier score against
 baselines when enough data is available.
 
+### Team Performance Metrics
+
+Explore team-season metrics derived from nflreadpy play-by-play data. Select
+seasons and teams, then compare any three metrics in a 3D scatter plot or view
+a team-by-season surface or 3D trend lines for one metric. Optional Next Gen
+Stats adds average QB time to throw. The page reports sample sizes and explains
+the metric definitions and limitations.
+
+Some NFL data analysis calculations and functions from ARIEL CALISTA and the Substack article:
+https://arielcalista.substack.com/p/optimizing-nfl-predictive-models-b72
+
 ## Data and limitations
 
 The dashboards retrieve nflverse data via `nflreadpy`, so availability depends
