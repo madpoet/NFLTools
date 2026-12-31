@@ -5,7 +5,6 @@
     as Streamlit app. Run as streamlit run mcX.py
 """
 import statistics
-from pathlib import Path
 
 import numpy as np
 import streamlit as st
@@ -14,6 +13,14 @@ import pandas as pd
 from scipy.stats import norm
 import nflreadpy as nfl
 import datetime
+
+from team_display import (
+    load_team_info,
+    load_team_records,
+    render_team_legend,
+    team_color,
+    team_label,
+)
 
 # --- 1. Core Logic (Class Structure) ---
 class Ratings:
@@ -105,13 +112,6 @@ class Simulator:
 
 # --- 2. Data Retrieval from NFL FastR schedule repository ---
 # TODO: add the ability to select a range of years to build the model with
-
-@st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
-def team_info():
-    """Return NFL team data as a pandas DataFrame."""
-    df = pd.read_csv(Path(__file__).with_name('teamsCached.csv'))
-    return df
-
 
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Loading NFL schedule data...")
 def ratings_df(seasons):
@@ -339,6 +339,8 @@ def initialize_app():
         st.stop()
     ratings_obj = Ratings(df_temp)
     team_list = sorted(df_temp['team'].dropna().unique().tolist())
+    teams_data = load_team_info()
+    records = load_team_records(tuple(sorted(selected_seasons)))
     if not team_list:
         st.warning("No team ratings are available for those seasons.")
         st.stop()
@@ -350,12 +352,14 @@ def initialize_app():
             "Away",
             team_list,
             index=team_list.index(team1_default),
+            format_func=lambda team: team_label(team, teams_data, records),
             key="mcx_team_one"
         )
         team2_choice = st.selectbox(
             "Home",
             team_list,
             index=team_list.index(team2_default),
+            format_func=lambda team: team_label(team, teams_data, records),
             key="mcx_team_two"
         )
         simulation_count = st.slider(
@@ -390,24 +394,22 @@ def initialize_app():
         "template": "plotly_white",
         "margin": {"l": 50, "r": 25, "t": 65, "b": 50},
     }
-    t_df = team_info()
-    st.session_state['team1_color'] = (
-        t_df.query('team_abbr == @team1_choice')['team_color3']
-        .reset_index(drop=True).at[0]
+    st.session_state['team1_color'] = team_color(
+        team1_choice, teams_data, "team_color"
     )
-    st.session_state['team2_color'] = (
-        t_df.query('team_abbr == @team2_choice')['team_color']
-        .reset_index(drop=True).at[0]
+    st.session_state['team2_color'] = team_color(
+        team2_choice, teams_data, "team_color"
     )
 
+    render_team_legend([team1_choice, team2_choice], teams_data, records)
     st.header("Simulation results")
     metric_columns = st.columns(3)
     metric_columns[0].metric(
-        f"{team1_choice} average",
+        f"{team_label(team1_choice, teams_data, records)} average",
         f"{statistics.mean(results['team1_scores']):.1f}"
     )
     metric_columns[1].metric(
-        f"{team2_choice} average",
+        f"{team_label(team2_choice, teams_data, records)} average",
         f"{statistics.mean(results['team2_scores']):.1f}"
     )
     metric_columns[2].metric("Simulations", f"{simulation_count:,}")

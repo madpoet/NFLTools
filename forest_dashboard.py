@@ -7,6 +7,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import forest_classifier as predictor
+from team_display import (
+    calculate_team_records,
+    load_team_info,
+    render_team_legend,
+    team_label,
+)
 
 
 st.set_page_config(
@@ -86,6 +92,8 @@ if not seasons:
 games, all_holdout, all_upcoming, all_evaluation, feature_importances = (
     analyze_schedule(tuple(sorted(seasons)))
 )
+team_info = load_team_info()
+team_records = calculate_team_records(games.loc[games["season"].isin(seasons)])
 
 with st.sidebar:
     selected_weeks = st.multiselect(
@@ -102,6 +110,7 @@ with st.sidebar:
             set(games["home_team"].dropna())
             | set(games["away_team"].dropna())
         ),
+        format_func=lambda team: team_label(team, team_info, team_records),
         key="forest_teams"
     )
 
@@ -113,6 +122,13 @@ completed = historical.dropna(subset=["home_score", "away_score"])
 if not len(holdout) and not len(upcoming):
     st.warning("No games match the selected filters.")
     st.stop()
+
+displayed_teams = set()
+for frame in (holdout, upcoming, historical):
+    for column in ("home_team", "away_team"):
+        if column in frame:
+            displayed_teams.update(frame[column].dropna().unique())
+render_team_legend(displayed_teams, team_info, team_records)
 
 if not holdout.empty:
     home_win = holdout["home_win_probability"]
@@ -156,7 +172,15 @@ with overview_tab:
         st.info("There are no upcoming games in this selection.")
     else:
         slate = upcoming.copy()
-        slate["matchup"] = slate["away_team"] + " @ " + slate["home_team"]
+        slate["matchup"] = (
+            slate["away_team"].map(
+                lambda team: team_label(team, team_info, team_records)
+            )
+            + " @ "
+            + slate["home_team"].map(
+                lambda team: team_label(team, team_info, team_records)
+            )
+        )
         probability_columns = [
             column for column in (
                 "away_win_probability",
@@ -228,7 +252,20 @@ with overview_tab:
                     "predicted_total_points", "predicted_result",
                     *probability_columns, "predicted_winner"
                 ]
-            ],
+            ].assign(
+                away_team=lambda data: data["away_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+                home_team=lambda data: data["home_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+                predicted_winner=lambda data: data["predicted_winner"].map(
+                    lambda team: (
+                        team_label(team, team_info, team_records)
+                        if team in team_info["team_abbr"].values else team
+                    )
+                ),
+            ),
             width="stretch",
             hide_index=True,
             column_config={
@@ -268,20 +305,23 @@ with matchup_tab:
             format_func=lambda index: (
                 f"{matchups.iloc[index]['gameday']:%b %d, %Y} · "
                 f"Week {matchups.iloc[index]['week']} · "
-                f"{matchups.iloc[index]['away_team']} @ "
-                f"{matchups.iloc[index]['home_team']}"
+                f"{team_label(matchups.iloc[index]['away_team'], team_info, team_records)} @ "
+                f"{team_label(matchups.iloc[index]['home_team'], team_info, team_records)}"
             )
         )
         game = matchups.iloc[selected_game_index]
         st.subheader(
-            f"{game['away_team']} @ {game['home_team']} "
+            f"{team_label(game['away_team'], team_info, team_records)} @ "
+            f"{team_label(game['home_team'], team_info, team_records)} "
             f"· {game['gameday']:%B %d, %Y}"
         )
         matchup_metrics = st.columns(4)
         matchup_metrics[0].metric(
             "Projected score",
-            f"{game['away_team']} {game['predicted_away_score']:.1f} – "
-            f"{game['home_team']} {game['predicted_home_score']:.1f}"
+            f"{team_label(game['away_team'], team_info, team_records)} "
+            f"{game['predicted_away_score']:.1f} – "
+            f"{team_label(game['home_team'], team_info, team_records)} "
+            f"{game['predicted_home_score']:.1f}"
         )
         matchup_metrics[1].metric(
             "Away win",
@@ -299,7 +339,10 @@ with matchup_tab:
         col_features, col_chance = st.columns(2)
         with col_features:
             comparison = pd.DataFrame({
-                "Team": [game["away_team"], game["home_team"]],
+                "Team": [
+                    team_label(game["away_team"], team_info, team_records),
+                    team_label(game["home_team"], team_info, team_records),
+                ],
                 "Points for / game": [
                     game["away_points_for_avg"],
                     game["home_points_for_avg"]
@@ -559,8 +602,12 @@ with team_tab:
         team_summary["result"] = (
             team_summary["points_for"] - team_summary["points_against"]
         )
+        team_summary_display = team_summary.reset_index()
+        team_summary_display["team"] = team_summary_display["team"].map(
+            lambda team: team_label(team, team_info, team_records)
+        )
         team_plot = px.scatter(
-            team_summary.reset_index(),
+            team_summary_display,
             x="points_for",
             y="points_against",
             size="games",
@@ -582,7 +629,7 @@ with team_tab:
         )
 
         total_plot = px.bar(
-            team_summary.reset_index().sort_values(
+            team_summary_display.sort_values(
                 "total_points", ascending=False
             ),
             x="team",

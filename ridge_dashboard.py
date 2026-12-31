@@ -8,6 +8,12 @@ import streamlit as st
 
 import forest_classifier as predictor
 import ridge_regression
+from team_display import (
+    calculate_team_records,
+    load_team_info,
+    render_team_legend,
+    team_label,
+)
 
 
 st.set_page_config(
@@ -99,6 +105,8 @@ except ValueError as exc:
     st.error(f"Unable to evaluate this selection: {exc}")
     st.stop()
 
+team_info = load_team_info()
+team_records = calculate_team_records(games.loc[games["season"].isin(seasons)])
 with st.sidebar:
     selected_weeks = st.multiselect(
         "Weeks",
@@ -114,6 +122,7 @@ with st.sidebar:
             set(games["home_team"].dropna())
             | set(games["away_team"].dropna())
         ),
+        format_func=lambda team: team_label(team, team_info, team_records),
         key="ridge_teams"
     )
 
@@ -141,6 +150,13 @@ else:
     selected_baseline_result_mae = (
         holdout["result"] - holdout["baseline_result"]
     ).abs().mean()
+
+displayed_teams = set()
+for frame in (holdout, upcoming, completed):
+    for column in ("home_team", "away_team"):
+        if column in frame:
+            displayed_teams.update(frame[column].dropna().unique())
+render_team_legend(displayed_teams, team_info, team_records)
 
 metric_columns = st.columns(5)
 metric_columns[0].metric("Upcoming games", f"{len(upcoming):,}")
@@ -173,7 +189,15 @@ with slate_tab:
         st.info("There are no upcoming games in this selection.")
     else:
         slate = upcoming.copy()
-        slate["matchup"] = slate["away_team"] + " @ " + slate["home_team"]
+        slate["matchup"] = (
+            slate["away_team"].map(
+                lambda team: team_label(team, team_info, team_records)
+            )
+            + " @ "
+            + slate["home_team"].map(
+                lambda team: team_label(team, team_info, team_records)
+            )
+        )
         fig = go.Figure()
         for column, label, color in (
             ("predicted_away_score", "Away projected points", "#f28e2b"),
@@ -206,7 +230,20 @@ with slate_tab:
                     "predicted_total_points", "predicted_result",
                     "predicted_winner"
                 ]
-            ].sort_values(["gameday", "week"]),
+            ].sort_values(["gameday", "week"]).assign(
+                away_team=lambda data: data["away_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+                home_team=lambda data: data["home_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+                predicted_winner=lambda data: data["predicted_winner"].map(
+                    lambda team: (
+                        team_label(team, team_info, team_records)
+                        if team in team_info["team_abbr"].values else team
+                    )
+                ),
+            ),
             width="stretch",
             hide_index=True,
             column_config={
@@ -273,7 +310,14 @@ with validation_tab:
                     "total_points", "predicted_total_points",
                     "result", "predicted_result"
                 ]
-            ].sort_values(["gameday", "week"]),
+            ].sort_values(["gameday", "week"]).assign(
+                away_team=lambda data: data["away_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+                home_team=lambda data: data["home_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                ),
+            ),
             width="stretch",
             hide_index=True
         )

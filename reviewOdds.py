@@ -9,6 +9,14 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from team_display import (
+    load_team_info,
+    load_team_records,
+    render_team_legend,
+    team_color as cached_team_color,
+    team_label,
+)
+
 
 DEFAULT_SEASONS = (2023, 2024, 2025)
 PREFERRED_STATS = [
@@ -43,7 +51,7 @@ def load_stats(seasons):
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
 def load_teams():
     """Load team names and colors for matchup selection and chart styling."""
-    return nfl.load_teams().to_pandas()
+    return load_team_info()
 
 
 def american_implied_probability(odds):
@@ -327,6 +335,7 @@ if not seasons:
 
 player_stats, team_stats = load_stats(tuple(sorted(seasons)))
 team_data = load_teams()
+team_records = load_team_records(tuple(sorted(seasons)))
 team_abbreviations = sorted(team_data["team_abbr"].dropna().unique().tolist())
 
 with st.sidebar:
@@ -372,12 +381,17 @@ with st.sidebar:
     selected_team = st.selectbox(
         "Player team",
         ["All teams"] + player_teams,
+        format_func=lambda team: (
+            team if team == "All teams"
+            else team_label(team, team_data, team_records)
+        ),
         key=f"review_team_{player}_{'-'.join(map(str, seasons))}"
     )
     defense = st.selectbox(
         "Defense to compare",
         team_abbreviations,
         index=team_abbreviations.index("KC") if "KC" in team_abbreviations else 0,
+        format_func=lambda team: team_label(team, team_data, team_records),
         key="review_defense"
     )
 
@@ -448,6 +462,11 @@ with st.sidebar:
 
 if selected_team != "All teams":
     player_rows = player_rows.loc[player_rows["team"].eq(selected_team)]
+render_team_legend(
+    set(player_rows["team"].dropna()) | {defense},
+    team_data,
+    team_records,
+)
 player_rows = player_rows.dropna(subset=[stat_type]).copy()
 defense_rows = team_stats.loc[
     team_stats["opponent_team"].eq(defense)
@@ -462,15 +481,19 @@ if len(defense_values) == 0:
     st.warning("No defensive game values are available for this season/stat selection.")
     st.stop()
 
-teams_by_abbr = team_data.set_index("team_abbr")
-player_color = teams_by_abbr.loc[player_rows["team"].iloc[-1], "team_color"]
-defense_color = teams_by_abbr.loc[defense, "team_color2"]
+player_color = cached_team_color(
+    player_rows["team"].iloc[-1], team_data, "team_color"
+)
+defense_color = cached_team_color(defense, team_data, "team_color2")
 if not isinstance(player_color, str) or not player_color.startswith("#"):
     player_color = "#39a9db"
 if not isinstance(defense_color, str) or not defense_color.startswith("#"):
     defense_color = "#ff8c42"
 
-player_label = f"{player} ({selected_team})" if selected_team != "All teams" else player
+player_label = (
+    f"{player} ({team_label(selected_team, team_data, team_records)})"
+    if selected_team != "All teams" else player
+)
 player_rates = historical_rates(player_values, threshold)
 defense_rates = historical_rates(defense_values, threshold)
 over_implied = american_implied_probability(over_odds)
@@ -494,7 +517,7 @@ summary_columns[1].metric(
 )
 summary_columns[2].metric("Player over rate", f"{player_rates['over']:.1%}")
 summary_columns[3].metric(
-    f"{defense} allowed / game",
+    f"{team_label(defense, team_data, team_records)} allowed / game",
     f"{defense_values.mean():.1f}"
 )
 summary_columns[4].metric(
@@ -504,7 +527,8 @@ summary_columns[4].metric(
 
 st.caption(
     f"At {threshold:g}: player under {player_rates['under']:.1%}, "
-    f"push {player_rates['push']:.1%}; {defense} allowed over "
+    f"push {player_rates['push']:.1%}; "
+    f"{team_label(defense, team_data, team_records)} allowed over "
     f"{defense_rates['over']:.1%}. Market over odds imply "
     f"{over_implied:.1%} before removing vig. These historical rates are "
     "descriptive, not calibrated forecasts."
@@ -607,10 +631,16 @@ with trend_tab:
         )
         if column in player_rows.columns
     ]
-    st.dataframe(
-        player_rows[game_log_columns].sort_values(
+    game_log = player_rows[game_log_columns].sort_values(
             ["season", "week"], ascending=False
-        ),
+        ).copy()
+    for column in ("team", "opponent_team"):
+        if column in game_log:
+            game_log[column] = game_log[column].map(
+                lambda team: team_label(team, team_data, team_records)
+            )
+    st.dataframe(
+        game_log,
         width="stretch",
         hide_index=True
     )

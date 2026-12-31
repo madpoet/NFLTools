@@ -67,9 +67,11 @@ model coefficients.
 Choose historical seasons, an away team, a home team, and a simulation count,
 then select **Run simulation**. The simulator derives offensive and defensive
 ratings from completed game scores and repeatedly samples matchup scores.
-Results include win and tie probabilities, cumulative and score distributions,
-score differentials, and joint outcomes. Team colors come from the included
-`teamsCached.csv` file.
+results include win and tie probabilities, cumulative and score distributions,
+score differentials, and joint outcomes. Team identity badges across the
+dashboards use logos, nicknames, and colors from the included
+`teamsCached.csv` file; their W-L-T records aggregate completed games across
+the currently selected seasons.
 
 ### Player Event Forecast
 

@@ -11,6 +11,14 @@ import streamlit as st
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.metrics import brier_score_loss, mean_absolute_error
 
+from team_display import (
+    calculate_team_records,
+    load_team_info,
+    render_team_legend,
+    team_color,
+    team_label,
+)
+
 
 TEAM_FEATURE_COLUMNS = [
     "week",
@@ -495,6 +503,9 @@ if penalty_summary.empty:
     st.stop()
 
 team_options = sorted(penalty_summary["team"].dropna().unique().tolist())
+team_info = load_team_info()
+schedule = load_schedule(tuple(sorted(selected_seasons)))
+team_records = calculate_team_records(schedule)
 week_options = sorted(
     penalty_summary["week"].dropna().astype(int).unique().tolist()
 )
@@ -502,6 +513,7 @@ with st.sidebar:
     selected_teams = st.multiselect(
         "Teams",
         team_options,
+        format_func=lambda team: team_label(team, team_info, team_records),
         help="Leave empty to include every team.",
         key="penalty_teams"
     )
@@ -523,6 +535,13 @@ if selected_weeks:
 if filtered.empty:
     st.warning("No penalty records match the selected filters.")
     st.stop()
+
+displayed_teams = set(filtered["team"]) | set(filtered["opponent"])
+render_team_legend(displayed_teams, team_info, team_records)
+team_color_map = {
+    team: team_color(team, team_info)
+    for team in displayed_teams
+}
 
 total_penalties = int(filtered["penalties"].sum())
 total_penalty_yards = int(filtered["penalty_yards"].sum())
@@ -569,6 +588,7 @@ with overview_tab:
             x="team",
             y="penalties",
             color="team",
+            color_discrete_map=team_color_map,
             hover_data=["team_games", "penalties_per_game"],
             labels={
                 "team": "Team",
@@ -592,6 +612,7 @@ with overview_tab:
             x="team",
             y="penalty_yards",
             color="team",
+            color_discrete_map=team_color_map,
             hover_data=["team_games", "yards_per_game"],
             labels={
                 "team": "Team",
@@ -610,8 +631,12 @@ with overview_tab:
         st.plotly_chart(yards_figure, width="stretch")
 
     st.subheader("Team totals and per-game rates")
+    team_totals_display = team_totals.copy()
+    team_totals_display["team"] = team_totals_display["team"].map(
+        lambda team: team_label(team, team_info, team_records)
+    )
     st.dataframe(
-        team_totals.rename(columns={
+        team_totals_display.rename(columns={
             "team": "Team",
             "penalties": "Penalties",
             "penalty_yards": "Penalty yards",
@@ -678,6 +703,10 @@ with game_tab:
         "penalties": "Penalties",
         "penalty_yards": "Penalty yards",
     })
+    for column in ("Team", "Opponent"):
+        game_detail[column] = game_detail[column].map(
+            lambda team: team_label(team, team_info, team_records)
+        )
     st.dataframe(
         game_detail[
             [
@@ -722,7 +751,8 @@ with comparison_tab:
     game_labels = {
         row.game_id: (
             f"{int(row.season)} Week {int(row.week)}: "
-            f"{row.team} vs {row.opponent}"
+            f"{team_label(row.team, team_info, team_records)} vs "
+            f"{team_label(row.opponent, team_info, team_records)}"
         )
         for row in game_options.itertuples(index=False)
     }
@@ -744,21 +774,27 @@ with comparison_tab:
         st.stop()
 
     first_team, second_team = matchup.iloc[0], matchup.iloc[1]
+    first_team_label = team_label(
+        first_team["team"], team_info, team_records
+    )
+    second_team_label = team_label(
+        second_team["team"], team_info, team_records
+    )
     comparison_penalties, comparison_yards = st.columns(2)
     with comparison_penalties:
         st.subheader("Penalties")
         first_delta = int(first_team["penalties"] - second_team["penalties"])
         second_delta = -first_delta
         st.metric(
-            str(first_team["team"]),
+            first_team_label,
             f"{int(first_team['penalties'])}",
-            delta=f"{first_delta:+d} vs {second_team['team']}",
+            delta=f"{first_delta:+d} vs {second_team_label}",
             delta_color="inverse"
         )
         st.metric(
-            str(second_team["team"]),
+            second_team_label,
             f"{int(second_team['penalties'])}",
-            delta=f"{second_delta:+d} vs {first_team['team']}",
+            delta=f"{second_delta:+d} vs {first_team_label}",
             delta_color="inverse"
         )
         penalty_comparison_figure = px.bar(
@@ -766,6 +802,7 @@ with comparison_tab:
             x="penalties",
             y="team",
             color="team",
+            color_discrete_map=team_color_map,
             orientation="h",
             text="penalties",
             labels={"penalties": "Penalties", "team": "Team"},
@@ -785,15 +822,15 @@ with comparison_tab:
         )
         second_yard_delta = -first_yard_delta
         st.metric(
-            str(first_team["team"]),
+            first_team_label,
             f"{int(first_team['penalty_yards'])}",
-            delta=f"{first_yard_delta:+d} vs {second_team['team']}",
+            delta=f"{first_yard_delta:+d} vs {second_team_label}",
             delta_color="inverse"
         )
         st.metric(
-            str(second_team["team"]),
+            second_team_label,
             f"{int(second_team['penalty_yards'])}",
-            delta=f"{second_yard_delta:+d} vs {first_team['team']}",
+            delta=f"{second_yard_delta:+d} vs {first_team_label}",
             delta_color="inverse"
         )
         yard_comparison_figure = px.bar(
@@ -801,6 +838,7 @@ with comparison_tab:
             x="penalty_yards",
             y="team",
             color="team",
+            color_discrete_map=team_color_map,
             orientation="h",
             text="penalty_yards",
             labels={"penalty_yards": "Penalty yards", "team": "Team"},
@@ -820,7 +858,6 @@ with forecast_tab:
         "games. Features are built in date order, with same-day results held "
         "back until all games that date have been represented."
     )
-    schedule = load_schedule(tuple(sorted(selected_seasons)))
     team_features, game_features = build_penalty_forecast_features(
         schedule,
         penalty_summary,
@@ -911,7 +948,13 @@ with forecast_tab:
         else:
             forecasts = forecasts.sort_values(["gameday", "week"]).copy()
             forecasts["matchup"] = (
-                forecasts["away_team"] + " at " + forecasts["home_team"]
+                forecasts["away_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                )
+                + " at "
+                + forecasts["home_team"].map(
+                    lambda team: team_label(team, team_info, team_records)
+                )
             )
             forecast_figure = px.bar(
                 forecasts,
@@ -966,6 +1009,10 @@ with forecast_tab:
                 "over_line": "Over line",
                 "probability_over_line": "Probability over line",
             })
+            for column in ("Away", "Home"):
+                forecast_table[column] = forecast_table[column].map(
+                    lambda team: team_label(team, team_info, team_records)
+                )
             st.dataframe(
                 forecast_table,
                 width="stretch",

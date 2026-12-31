@@ -7,6 +7,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import bonsai_predictor as predictor
+from team_display import (
+    calculate_team_records,
+    load_team_info,
+    render_team_legend,
+    team_label,
+)
 
 
 st.set_page_config(
@@ -159,12 +165,16 @@ schedule = load_schedule()
 predictions = get_predictions(schedule, simulation_count)
 seasons = sorted(predictions["season"].dropna().astype(int).unique().tolist())
 teams = sorted(set(predictions["home_team"]).union(predictions["away_team"]))
+team_info = load_team_info()
 
 with st.sidebar:
     selected_seasons = st.multiselect(
         "Season",
         options=seasons,
         default=[seasons[-1]] if seasons else []
+    )
+    team_records = calculate_team_records(
+        schedule.loc[schedule["season"].isin(selected_seasons)]
     )
     selected_weeks = st.multiselect(
         "Week",
@@ -178,6 +188,7 @@ with st.sidebar:
     selected_teams = st.multiselect(
         "Team",
         options=teams,
+        format_func=lambda team: team_label(team, team_info, team_records),
         help="Leave empty to include every team."
     )
     status_filter = st.selectbox(
@@ -204,8 +215,16 @@ if filtered.empty:
     st.warning("No games match the selected filters.")
     st.stop()
 
+displayed_teams = set(filtered["home_team"]) | set(filtered["away_team"])
+render_team_legend(displayed_teams, team_info, team_records)
 filtered["matchup"] = (
-    filtered["away_team"] + " @ " + filtered["home_team"]
+    filtered["away_team"].map(
+        lambda team: team_label(team, team_info, team_records)
+    )
+    + " @ "
+    + filtered["home_team"].map(
+        lambda team: team_label(team, team_info, team_records)
+    )
 )
 completed = filtered.loc[filtered["is_completed"]].copy()
 decided = completed.loc[completed["actual_winner"].ne("Tie")]
@@ -309,8 +328,19 @@ with overview_tab:
         "predicted_score", "predicted_spread", "away_win_prob",
         "win_prob", "tie_prob", "actual_total", "model_pick"
     ]
+    projection_table = filtered.sort_values(
+        ["gameday", "week"]
+    )[display_columns].copy()
+    for column in ("away_team", "home_team", "model_pick"):
+        if column in projection_table:
+            projection_table[column] = projection_table[column].map(
+                lambda team: (
+                    team_label(team, team_info, team_records)
+                    if team in team_info["team_abbr"].values else team
+                )
+            )
     st.dataframe(
-        filtered.sort_values(["gameday", "week"])[display_columns],
+        projection_table,
         width="stretch",
         hide_index=True,
         column_config={
@@ -431,6 +461,9 @@ with evaluation_tab:
     ]
     if not completed_history.empty:
         ratings = predictor.calculate_team_strength(completed_history)
+        ratings["team"] = ratings["team"].map(
+            lambda team: team_label(team, team_info, team_records)
+        )
         team_fig = px.scatter(
             ratings,
             x="points_for",

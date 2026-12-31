@@ -30,6 +30,13 @@ import nflreadpy as nfl
 # Streamlit provides the web widgets, session state, layout, and rendering.
 import streamlit as st
 
+from team_display import (
+    load_team_info,
+    load_team_records,
+    render_team_legend,
+    team_label,
+)
+
 # Suppress non-actionable warnings for a cleaner Streamlit output.
 warnings.filterwarnings('ignore')
 
@@ -370,6 +377,15 @@ def main() -> None:
             st.warning(f"{' ' * 5}No stats found for {selected_player}")
     else:
         player_stats_ytd = player_stats.sort_values(by=['season', 'week'])
+        team_info = load_team_info()
+        team_records = load_team_records(tuple(sorted(selected_years)))
+        displayed_teams = set()
+        for column in ('team', 'opponent_team'):
+            if column in player_stats_ytd:
+                displayed_teams.update(
+                    player_stats_ytd[column].dropna().unique()
+                )
+        render_team_legend(displayed_teams, team_info, team_records)
         chart_metrics = [
             column
             for column in player_stats_ytd.select_dtypes(include='number').columns
@@ -471,6 +487,11 @@ def main() -> None:
         #    st.markdown(f"### Weekly Player Stats Data for {selected_player}")
            # Copy the DataFrame before display so chart transformations do not mutate source data.
            df_display = player_stats.copy()
+           for column in ('team', 'opponent_team'):
+               if column in df_display:
+                   df_display[column] = df_display[column].map(
+                       lambda team: team_label(team, team_info, team_records)
+                   )
            if 'week' not in df_display.columns:
                df_display = player_stats[['season', 'week']]
            # Streamlit renders the full DataFrame as an interactive table object.

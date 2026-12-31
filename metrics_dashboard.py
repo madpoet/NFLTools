@@ -8,6 +8,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import metric as team_metrics
+from team_display import (
+    load_team_info,
+    load_team_records,
+    render_team_legend,
+    team_color,
+    team_label,
+)
 
 
 st.set_page_config(
@@ -162,11 +169,14 @@ if team_season_metrics.empty:
     st.stop()
 
 available_teams = sorted(team_season_metrics["team"].dropna().unique())
+team_info = load_team_info()
+team_records = load_team_records(tuple(sorted(seasons)))
 with st.sidebar:
     selected_teams = st.multiselect(
         "Teams",
         available_teams,
         default=available_teams,
+        format_func=lambda team: team_label(team, team_info, team_records),
         key="team_metrics_teams",
     )
 
@@ -176,6 +186,12 @@ filtered = team_season_metrics.loc[
 if filtered.empty:
     st.info("Select at least one team with data for the chosen seasons.")
     st.stop()
+
+render_team_legend(selected_teams, team_info, team_records)
+team_color_map = {
+    team: team_color(team, team_info)
+    for team in selected_teams
+}
 
 summary_columns = st.columns(3)
 summary_columns[0].metric("Team-season rows", f"{len(filtered):,}")
@@ -197,6 +213,7 @@ if chart_type == "Metric comparison":
                 y=fields[1],
                 z=fields[2],
                 color="team",
+                color_discrete_map=team_color_map,
                 symbol="season",
                 hover_name="team",
                 hover_data={"season": True},
@@ -248,7 +265,10 @@ elif selected_metric is not None:
                     "title": "Team",
                     "tickmode": "array",
                     "tickvals": list(range(len(team_values))),
-                    "ticktext": team_values,
+                    "ticktext": [
+                        team_label(team, team_info, team_records)
+                        for team in team_values
+                    ],
                 },
                 "zaxis_title": selected_metric,
             },
@@ -271,6 +291,7 @@ elif selected_metric is not None:
             y="team_position",
             z=field,
             color="team",
+            color_discrete_map=team_color_map,
             markers=True,
             hover_data={
                 "team": True,
@@ -292,7 +313,10 @@ elif selected_metric is not None:
                     "title": "Team",
                     "tickmode": "array",
                     "tickvals": list(team_positions.values()),
-                    "ticktext": list(team_positions.keys()),
+                    "ticktext": [
+                        team_label(team, team_info, team_records)
+                        for team in team_positions
+                    ],
                 },
                 "zaxis_title": selected_metric,
             }
@@ -315,6 +339,9 @@ table_columns.extend(
 )
 table = filtered[table_columns].rename(
     columns={field: label for label, field in visible_metrics}
+)
+table["team"] = table["team"].map(
+    lambda team: team_label(team, team_info, team_records)
 )
 st.subheader("Team-season metric data")
 st.dataframe(

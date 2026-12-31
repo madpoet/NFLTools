@@ -7,6 +7,13 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from team_display import (
+    load_team_info,
+    load_team_records,
+    render_team_legend,
+    team_label,
+)
+
 
 POSITIONS = ["QB", "RB", "WR", "TE"]
 ANYTIME_TD = "anytime_td"
@@ -589,13 +596,26 @@ def main():
         st.warning("No players or history are available for this week.")
         return
 
+    team_info = load_team_info()
+    team_records = load_team_records(tuple(sorted(seasons)))
+    displayed_teams = set(linked["away_team"]) | set(linked["home_team"])
+    render_team_legend(displayed_teams, team_info, team_records)
+
     with st.sidebar:
         st.header("Player and event")
         matchups = sorted(
             (linked["away_team"] + " @ " + linked["home_team"]).unique()
         )
         matchup = st.selectbox(
-            "Game", ["All games"] + matchups, key="forecast_game"
+            "Game",
+            ["All games"] + matchups,
+            format_func=lambda game: (
+                "All games" if game == "All games" else " @ ".join(
+                    team_label(team, team_info, team_records)
+                    for team in game.split(" @ ")
+                )
+            ),
+            key="forecast_game"
         )
         position = st.selectbox("Position", POSITIONS, key="forecast_position")
         stat = st.selectbox(
@@ -631,7 +651,11 @@ def main():
         return
 
     names = {
-        row.player_id: f"{row.display_name} ({row.team} vs {row.opponent})"
+        row.player_id: (
+            f"{row.display_name} "
+            f"({team_label(row.team, team_info, team_records)} vs "
+            f"{team_label(row.opponent, team_info, team_records)})"
+        )
         for row in eligible.itertuples()
     }
     with st.sidebar:
